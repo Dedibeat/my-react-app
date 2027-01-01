@@ -14,13 +14,15 @@ JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret-change-me")
 JWT_ALG = "HS256"
 JWT_TTL_DAYS = 30
 
+# Exact names: usernames are case-sensitive, so ignoring case here would make any
+# differently-cased copy of an admin's name an admin too.
 ADMIN_USERNAMES = {
-    u.strip().lower() for u in os.environ.get("ADMIN_USERNAMES", "").split(",") if u.strip()
+    u.strip() for u in os.environ.get("ADMIN_USERNAMES", "").split(",") if u.strip()
 }
 
 
 def _is_admin(username: str) -> bool:
-    return username.lower() in ADMIN_USERNAMES
+    return username in ADMIN_USERNAMES
 
 
 class Credentials(BaseModel):
@@ -73,6 +75,10 @@ def signup(body: Credentials):
         raise HTTPException(400, "Username must be 3+ chars, password 6+ chars")
     conn = get_conn()
     cur = conn.cursor()
+    # The UNIQUE column only stops exact copies; names differing only in case are taken too.
+    cur.execute("SELECT 1 FROM users WHERE username = ? COLLATE NOCASE", (body.username,))
+    if cur.fetchone():
+        raise HTTPException(409, "Username already taken")
     pw_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt()).decode()
     try:
         cur.execute(

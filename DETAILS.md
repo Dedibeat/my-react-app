@@ -2750,3 +2750,26 @@ Actions workflow to build and deploy to https://dedibeat.github.io/.
   negative ID. At 1353 px ID text fits its cell; at 375 px all 26 rows render
   with `scrollWidth == clientWidth == 375`. No production status writes were
   used for frontend verification.
+
+## Security fix: lookalike usernames were admins (2027-01-01)
+
+**Problem.** `ADMIN_USERNAMES` was compared ignoring case, but usernames are
+case-sensitive. Anyone could sign up as e.g. `DEDIBEAT`, get `is_admin`, and read
+every user's notes through `GET /api/feedback/all/{problem_id}`.
+
+**Fix (`src/auth.py`).**
+- Admin names are compared exactly. `ADMIN_USERNAMES` on Render must therefore
+  have the same case as the account. If the admin view is gone after the deploy,
+  correct the variable.
+- Sign-up answers 409 when a name differs from an existing one only in case.
+  Otherwise someone could claim the spelling in `ADMIN_USERNAMES` when the real
+  account uses another one.
+- Accounts that already exist, lookalikes included, can still log in, but
+  lookalikes lose admin rights at once. No schema change.
+
+**Verified.** `scripts/test_auth.py` (new): 2 of 4 tests failed before the fix, all
+4 pass after. Over HTTP on a local server with a temporary database: owner signs up
+and logs in as admin, `DEDIBEAT` gets 409, another user gets 403 on the notes.
+
+**Not checked:** whether anyone used this in production. To see lookalikes:
+`SELECT id, username, created_at FROM users WHERE username = 'Dedibeat' COLLATE NOCASE`.
